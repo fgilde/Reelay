@@ -1,3 +1,8 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Reelay.Core;
 using Reelay.Data;
@@ -34,7 +39,20 @@ builder.Services.AddSingleton<Ingest>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Ingest>());
 builder.Services.AddScoped<ChatService>();
 
-// Add services to the container.
+// keys in the data volume, so the 30-day login cookie survives container restarts
+builder.Services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(options.Data, "keys")));
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(o =>
+    {
+        o.LoginPath = "/login";
+        o.AccessDeniedPath = "/login";
+        o.ExpireTimeSpan = TimeSpan.FromDays(30);
+        o.SlidingExpiration = true;
+        o.Cookie.Name = "Reelay.Auth";
+    });
+builder.Services.AddAuthorization();
+builder.Services.AddCascadingAuthenticationState();
+
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
@@ -50,9 +68,34 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
+
+// ponytail: one global gate serializes failed logins (~1 guess/s total); per-IP lockout if exposed beyond LAN
+var failedLoginGate = new SemaphoreSlim(1, 1);
+// form binding makes both endpoints require a valid antiforgery token (UseAntiforgery)
+app.MapPost("/auth/login", async (HttpContext ctx, [FromForm] string? password) =>
+{
+    if (!Auth.PasswordMatches(options.Password, password))
+    {
+        await failedLoginGate.WaitAsync();
+        try { await Task.Delay(1000); }
+        finally { failedLoginGate.Release(); }
+        return Results.Redirect("/login?error=1");
+    }
+    var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, "reelay")], CookieAuthenticationDefaults.AuthenticationScheme);
+    await ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
+    return Results.Redirect("/");
+});
+app.MapPost("/auth/logout", async (HttpContext ctx, IFormCollection form) => // form binding = antiforgery check
+{
+    await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    return Results.Redirect("/login");
+});
+
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

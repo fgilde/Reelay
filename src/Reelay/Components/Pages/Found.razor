@@ -1,0 +1,157 @@
+@page "/found"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IServiceScopeFactory Scopes
+
+<PageTitle>Gefunden · Reelay</PageTitle>
+
+<h1>Gefunden</h1>
+
+<div class="filters">
+    <button class="@(filter is null ? "on" : "")" @onclick="() => Show(null)">Alle</button>
+    @foreach (var s in Enum.GetValues<ItemStatus>())
+    {
+        <button class="@(filter == s ? "on" : "")" @onclick="() => Show(s)">@FilterLabels[s]</button>
+    }
+</div>
+
+@if (error is not null)
+{
+    <p class="error">@error</p>
+}
+
+@if (rows.Count == 0)
+{
+    <p class="hint">Keine Einträge.</p>
+}
+else
+{
+    <table>
+        <thead><tr><th>Eintrag</th><th>Status</th><th>Chat</th><th>Absender</th><th>Datum</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var r in rows)
+            {
+                var i = r.Item;
+                <tr>
+                    <td>
+                        <div>@(i.Title is not null && i.Year is not null ? $"{i.Title} ({i.Year})" : Snip(i.PostText))</div>
+                        @if (i.Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || i.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                        {
+                            <a class="url" href="@i.Url" target="_blank" rel="noreferrer">@i.Url</a>
+                        }
+                        else
+                        {
+                            <span class="url">@i.Url</span>
+                        }
+                        @if (i.Status == ItemStatus.Pruefen)
+                        {
+                            @CorrectForm(r)
+                        }
+                        else if (i.Status == ItemStatus.Angelegt)
+                        {
+                            <details><summary>Korrigieren</summary>@CorrectForm(r)</details>
+                        }
+                    </td>
+                    <td><span class="status s-@i.Status">@StatusLabels[i.Status]</span></td>
+                    <td>@chatNames.GetValueOrDefault(i.ChatId)</td>
+                    <td>@i.SenderName</td>
+                    <td>@i.Created.ToLocalTime().ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)</td>
+                    <td class="actions">
+                        @if (i.Status != ItemStatus.Ignoriert)
+                        {
+                            <button @onclick="() => Act(p => p.IgnoreAsync(i.Id, default))" disabled="@busy">Ignorieren</button>
+                        }
+                        @if (i.Folder is not null)
+                        {
+                            <button @onclick="() => Act(p => p.RemoveAsync(i.Id, default))" disabled="@busy">Entfernen</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    public sealed class Row(Item item)
+    {
+        public Item Item { get; } = item;
+        public string? Title { get; set; } = item.Title;
+        public int? Year { get; set; } = item.Year;
+    }
+
+    static readonly Dictionary<ItemStatus, string> StatusLabels = new()
+    {
+        [ItemStatus.Angelegt] = "angelegt", [ItemStatus.Pruefen] = "prüfen", [ItemStatus.KeinLink] = "kein direkter Link",
+        [ItemStatus.Tot] = "tot", [ItemStatus.Ignoriert] = "ignoriert",
+    };
+    static readonly Dictionary<ItemStatus, string> FilterLabels = new()
+    {
+        [ItemStatus.Angelegt] = "Angelegt", [ItemStatus.Pruefen] = "Prüfen", [ItemStatus.KeinLink] = "Kein Link",
+        [ItemStatus.Tot] = "Tot", [ItemStatus.Ignoriert] = "Ignoriert",
+    };
+
+    RenderFragment<Row> CorrectForm => r =>
+        @<span class="correct">
+            <input placeholder="Titel" @bind="r.Title" />
+            <input type="number" class="num" placeholder="Jahr" @bind="r.Year" />
+            <button @onclick="() => Confirm(r)" disabled="@busy">OK</button>
+        </span>;
+
+    ItemStatus? filter;
+    List<Row> rows = [];
+    Dictionary<long, string> chatNames = [];
+    string? error;
+    bool busy;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    async Task Show(ItemStatus? s) { filter = s; error = null; await Load(); }
+
+    // every load/action gets its own scope: fresh AppDb, no stale tracked entities in the long-lived circuit
+    async Task Load()
+    {
+        try
+        {
+            await using var scope = Scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+            var q = db.Items.AsNoTracking();
+            if (filter is { } f) q = q.Where(i => i.Status == f);
+            // ponytail: newest 500 only, add paging if the list ever needs more
+            rows = (await q.OrderByDescending(i => i.Created).Take(500).ToListAsync()).Select(i => new Row(i)).ToList();
+            chatNames = await db.Chats.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name);
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    Task Confirm(Row r)
+    {
+        if (string.IsNullOrWhiteSpace(r.Title) || r.Year is not (>= 1900 and <= 2100))
+        {
+            error = "Titel und Jahr (1900–2100) angeben.";
+            return Task.CompletedTask;
+        }
+        return Act(p => p.ConfirmAsync(r.Item.Id, r.Title.Trim(), r.Year.Value, default));
+    }
+
+    async Task Act(Func<PostProcessor, Task> action)
+    {
+        busy = true; error = null;
+        try
+        {
+            await using (var scope = Scopes.CreateAsyncScope())
+                await action(scope.ServiceProvider.GetRequiredService<PostProcessor>());
+            await Load();
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+
+    static string Snip(string text)
+    {
+        var t = text.ReplaceLineEndings(" ").Trim();
+        if (t.Length <= 60) return t;
+        var n = char.IsHighSurrogate(t[59]) ? 59 : 60;
+        return t[..n] + "…";
+    }
+}

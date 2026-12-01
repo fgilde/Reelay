@@ -1,0 +1,22 @@
+@page "/login"
+
+<PageTitle>Anmelden · Reelay</PageTitle>
+
+<div class="login">
+    <h1>Anmelden</h1>
+    @if (Error is not null)
+    {
+        <p class="error">Falsches Passwort.</p>
+    }
+    <form method="post" action="/auth/login">
+        <AntiforgeryToken />
+        <label>Passwort
+            <input name="password" type="password" autocomplete="current-password" required autofocus />
+        </label>
+        <button type="submit">Anmelden</button>
+    </form>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+}

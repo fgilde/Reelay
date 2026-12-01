@@ -1,0 +1,65 @@
+@page "/settings"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IServiceScopeFactory Scopes
+@inject ReelayOptions Options
+
+<PageTitle>Einstellungen · Reelay</PageTitle>
+
+<h1>Einstellungen</h1>
+
+<form @onsubmit="Save">
+    <label>Nachholen beim Abonnieren (Vorgabe, 0 = nur neue)
+        <input type="number" min="0" class="num" @bind="backfillDefault" />
+    </label>
+    <label><input type="checkbox" @bind="linkCheckEnabled" /> Tägliche Link-Prüfung</label>
+    <button type="submit">Speichern</button>
+    @if (saved) { <span class="ok">Gespeichert.</span> }
+</form>
+@if (error is not null)
+{
+    <p class="error">@error</p>
+}
+
+<dl>
+    <dt>Jellyfin</dt>
+    <dd>@(Options.JellyfinUrl is not null && Options.JellyfinKey is not null ? "konfiguriert" : "nicht konfiguriert")</dd>
+    <dt>Bibliothek</dt>
+    <dd><code>@Options.Library</code></dd>
+    <dt>Daten</dt>
+    <dd><code>@Options.Data</code></dd>
+</dl>
+
+@code {
+    int backfillDefault;
+    bool linkCheckEnabled, saved;
+    string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await using var scope = Scopes.CreateAsyncScope();
+            var s = await scope.ServiceProvider.GetRequiredService<AppDb>().GetSettingsAsync();
+            (backfillDefault, linkCheckEnabled) = (s.BackfillDefault, s.LinkCheckEnabled);
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    async Task Save()
+    {
+        saved = false; error = null;
+        try
+        {
+            await using var scope = Scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+            var s = await db.GetSettingsAsync();
+            s.BackfillDefault = Math.Max(0, backfillDefault);
+            s.LinkCheckEnabled = linkCheckEnabled;
+            await db.SaveChangesAsync();
+            backfillDefault = s.BackfillDefault;
+            saved = true;
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+}

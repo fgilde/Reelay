@@ -1,0 +1,95 @@
+@page "/setup"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IServiceScopeFactory Scopes
+@inject ITelegramGateway Tg
+
+<PageTitle>Einrichtung · Reelay</PageTitle>
+
+<h1>Einrichtung</h1>
+
+<section>
+    <h2>Rechtshinweis</h2>
+    <p class="notice">Reelay ist nur für legale, frei verfügbare Inhalte gedacht. Abonniere ausschließlich Gruppen und Kanäle, deren Links du rechtmäßig nutzen darfst. Die Verantwortung für die abonnierten Inhalte liegt allein bei dir. Reelay lädt nichts herunter, sondern speichert nur Verweise (.strm) auf die geposteten Links.</p>
+    @if (legal is { } at)
+    {
+        <p class="ok">Bestätigt am @at.ToLocalTime().ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)</p>
+    }
+    else
+    {
+        <label><input type="checkbox" @onchange="Accept" /> Gelesen und akzeptiert</label>
+    }
+</section>
+
+<section>
+    <h2>Telegram</h2>
+    @if (Tg.IsConnected)
+    {
+        <p class="ok">Verbunden als <b>@Tg.AccountName</b></p>
+        <button @onclick="Logout" disabled="@busy">Trennen</button>
+    }
+    else
+    {
+        <form @onsubmit="Submit">
+            <label>@Label
+                <input type="@(next == "password" ? "password" : "text")" @bind="value" required />
+            </label>
+            <button type="submit" disabled="@busy">Weiter</button>
+        </form>
+    }
+    @if (error is not null)
+    {
+        <p class="error">@error</p>
+    }
+</section>
+
+@code {
+    DateTimeOffset? legal;
+    string? next = "phone_number";
+    string? value;
+    string? error;
+    bool busy;
+
+    string Label => next switch
+    {
+        "phone_number" => "Telefonnummer (mit Ländervorwahl, z. B. +49…)",
+        "verification_code" => "Code aus Telegram",
+        "password" => "2FA-Passwort",
+        _ => next ?? "",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await using var scope = Scopes.CreateAsyncScope();
+            legal = (await scope.ServiceProvider.GetRequiredService<AppDb>().GetSettingsAsync()).LegalAcceptedAt;
+            next = await Tg.LoginAsync(null, default); // resumes a half-finished login after a reload
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    async Task Accept()
+    {
+        error = null;
+        try
+        {
+            await using var scope = Scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ChatService>().AcceptLegalAsync();
+            legal = (await scope.ServiceProvider.GetRequiredService<AppDb>().GetSettingsAsync()).LegalAcceptedAt;
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    async Task Submit() => await Run(async () => { next = await Tg.LoginAsync(value, default); value = null; });
+
+    async Task Logout() => await Run(async () => { await Tg.LogoutAsync(); next = "phone_number"; });
+
+    async Task Run(Func<Task> action)
+    {
+        busy = true; error = null;
+        try { await action(); }
+        catch (Exception ex) { error = ex.Message; next = await Tg.LoginAsync(null, default); }
+        finally { busy = false; }
+    }
+}

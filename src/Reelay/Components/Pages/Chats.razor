@@ -1,0 +1,113 @@
+@page "/chats"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IServiceScopeFactory Scopes
+@inject ITelegramGateway Tg
+
+<PageTitle>Chats · Reelay</PageTitle>
+
+<h1>Chats</h1>
+
+@if (!Tg.IsConnected)
+{
+    <p class="hint">Telegram nicht verbunden → <a href="setup">Einrichtung</a></p>
+}
+else if (chats is null)
+{
+    <p class="hint">Lade…</p>
+}
+else
+{
+    @if (!legal)
+    {
+        <p class="hint">Erst den Rechtshinweis unter <a href="setup">Einrichtung</a> bestätigen.</p>
+    }
+    <input class="search" type="search" placeholder="Suche…" @bind="search" @bind:event="oninput" />
+    <table>
+        <thead><tr><th>Name</th><th>Typ</th><th>Mitglieder</th><th>Abonniert</th></tr></thead>
+        <tbody>
+            @foreach (var c in chats.Where(c => string.IsNullOrWhiteSpace(search) || c.Name.Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase)))
+            {
+                <tr>
+                    <td>@c.Name</td>
+                    <td>@c.Type</td>
+                    <td>@(c.Members is { } m ? m.ToString("N0", CultureInfo.InvariantCulture).Replace(',', '.') + " Mitgl." : "")</td>
+                    <td><input type="checkbox" checked="@(subscribed.Contains(c.Id) || pending == c.Id)" disabled="@(!legal || busy)"
+                               @onchange="e => Toggle(c.Id, (bool)e.Value!)" /></td>
+                </tr>
+                @if (pending == c.Id)
+                {
+                    <tr class="prompt">
+                        <td colspan="4">
+                            Letzte <input type="number" min="0" class="num" @bind="backfill" disabled="@busy" /> Posts nachholen (0 = nur neue)
+                            <button @onclick="Subscribe" disabled="@busy">Abonnieren</button>
+                            @if (busy) { <span class="hint">Nachholen läuft…</span> }
+                        </td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+}
+@if (error is not null)
+{
+    <p class="error">@error</p>
+}
+
+@code {
+    IReadOnlyList<TgChat>? chats;
+    readonly HashSet<long> subscribed = [];
+    bool legal;
+    int backfillDefault, backfill;
+    long? pending;
+    string? search, error;
+    bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Telegram is only asked once the circuit is up, not again during prerender
+        if (!Tg.IsConnected || !RendererInfo.IsInteractive) return;
+        try
+        {
+            await using var scope = Scopes.CreateAsyncScope();
+            var s = await scope.ServiceProvider.GetRequiredService<AppDb>().GetSettingsAsync();
+            legal = s.LegalAcceptedAt is not null;
+            backfillDefault = s.BackfillDefault;
+            var rows = await scope.ServiceProvider.GetRequiredService<ChatService>().ListAsync(default);
+            chats = rows.Select(r => r.Chat).ToList();
+            subscribed.UnionWith(rows.Where(r => r.Subscribed).Select(r => r.Chat.Id));
+        }
+        catch (Exception ex) { error = ex.Message; }
+    }
+
+    async Task Toggle(long id, bool on)
+    {
+        error = null;
+        if (on) { pending = id; backfill = backfillDefault; return; }
+        if (pending == id) { pending = null; return; }
+        await Run(async s => { await s.GetRequiredService<ChatService>().UnsubscribeAsync(id); subscribed.Remove(id); });
+    }
+
+    async Task Subscribe()
+    {
+        if (pending is not { } id) return;
+        await Run(async s =>
+        {
+            await s.GetRequiredService<ChatService>().SubscribeAsync(id, Math.Max(0, backfill), default);
+            subscribed.Add(id);
+            pending = null;
+        });
+    }
+
+    async Task Run(Func<IServiceProvider, Task> action)
+    {
+        busy = true; error = null;
+        try
+        {
+            await using var scope = Scopes.CreateAsyncScope();
+            await action(scope.ServiceProvider);
+        }
+        catch (Exception ex) { error = ex.Message; }
+        finally { busy = false; }
+    }
+}
