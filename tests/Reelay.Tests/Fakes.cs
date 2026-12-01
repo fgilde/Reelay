@@ -18,4 +18,7 @@ public static class Fakes
             new HttpClient(new StubHandler(_ => new HttpResponseMessage())),
             time ?? new Microsoft.Extensions.Time.Testing.FakeTimeProvider(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<JellyfinRefresher>.Instance);
+
+    public static JellyfinRefresher Refresher(ReelayOptions o, HttpMessageHandler h, TimeProvider time) =>
+        new(o, new HttpClient(h), time, Microsoft.Extensions.Logging.Abstractions.NullLogger<JellyfinRefresher>.Instance);
 }

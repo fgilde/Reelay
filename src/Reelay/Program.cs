@@ -24,7 +24,10 @@ builder.Services.AddDbContext<AppDb>(o => o.UseSqlite($"Data Source={Path.Combin
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => new JellyfinRefresher(sp.GetRequiredService<ReelayOptions>(), sp.GetRequiredService<IHttpClientFactory>().CreateClient(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<JellyfinRefresher>>()));
+builder.Services.AddHostedService(sp => sp.GetRequiredService<JellyfinRefresher>());
 builder.Services.AddScoped<PostProcessor>();
+builder.Services.AddScoped<LinkChecker>();
+builder.Services.AddHostedService<LinkCheckService>();
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
