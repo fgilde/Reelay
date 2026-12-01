@@ -17,6 +17,7 @@ catch (ReelayConfigException ex)
 }
 builder.Services.AddSingleton(options);
 builder.Services.AddHttpClient<ILinkProbe, LinkProbe>(c => c.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddSingleton(new LibraryWriter(options.Library));
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
