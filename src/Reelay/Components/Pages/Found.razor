@@ -57,7 +57,8 @@ else
                     <td>@i.SenderName</td>
                     <td>@i.Created.ToLocalTime().ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)</td>
                     <td class="actions">
-                        @if (i.Status != ItemStatus.Ignoriert)
+                        @* an item with files is ignored via Entfernen, so its .strm leaves Jellyfin too *@
+                        @if (i.Status != ItemStatus.Ignoriert && i.Folder is null)
                         {
                             <button @onclick="() => Act(p => p.IgnoreAsync(i.Id, default))" disabled="@busy">Ignorieren</button>
                         }

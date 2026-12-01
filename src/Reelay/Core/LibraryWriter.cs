@@ -14,7 +14,10 @@ public sealed class LibraryWriter(string root)
     {
         var t = Regex.Replace(XmlSafe(title), @"[/\:*?""<>|]", "");
         t = Regex.Replace(t, @"[\s\p{Cc}]+", " ").Trim();
-        t = Cut(t, 120).Trim('.', ' ');
+        t = Cut(t, 120);
+        // Linux names are <= 255 bytes: 200 leaves room for " (2012).strm.tmp"
+        while (Utf8.GetByteCount(t) > 200) t = Cut(t, t.Length - 1);
+        t = t.Trim('.', ' ');
         if (t.Length == 0) t = "Unbenannt";
         return $"{t} ({year})";
     }

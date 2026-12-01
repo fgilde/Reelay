@@ -18,7 +18,8 @@ public static partial class PostParser
 
     public static IReadOnlyList<string> Urls(string text, IEnumerable<string> entityUrls) =>
         UrlRx().Matches(text).Select(m => m.Value)
-            .Concat(entityUrls.Where(u => UrlRx().IsMatch(u)))
+            .Concat(entityUrls.Select(u => u.Trim())
+                .Where(u => Uri.TryCreate(u, UriKind.Absolute, out var x) && x.Scheme is "http" or "https"))
             .Select(u => u.TrimEnd(UrlTrim.ToCharArray()))
             .Distinct().ToList();
 

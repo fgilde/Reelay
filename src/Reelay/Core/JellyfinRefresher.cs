@@ -29,7 +29,14 @@ public sealed class JellyfinRefresher(ReelayOptions o, HttpClient http, TimeProv
                 using var req = new HttpRequestMessage(HttpMethod.Post, o.JellyfinUrl.TrimEnd('/') + "/Library/Refresh");
                 req.Headers.TryAddWithoutValidation("Authorization", $"MediaBrowser Token=\"{o.JellyfinKey}\"");
                 using var res = await http.SendAsync(req, ct);
-                if (!res.IsSuccessStatusCode) log.LogWarning("Jellyfin refresh returned {Status}", (int)res.StatusCode);
+                if (!res.IsSuccessStatusCode)
+                {
+                    // Jellyfin answered but refused (starting up, overloaded): keep pending, retry in 2 minutes.
+                    // Exceptions (bad URL, unreachable) still reset below - a config error never succeeds.
+                    log.LogWarning("Jellyfin refresh returned {Status}", (int)res.StatusCode);
+                    lock (gate) lastChange = time.GetUtcNow();
+                    return;
+                }
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {

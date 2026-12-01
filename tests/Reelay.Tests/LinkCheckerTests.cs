@@ -80,6 +80,18 @@ public sealed class LinkCheckerTests : IDisposable
     }
 
     [Fact]
+    public async Task ItemChangedDuringCheck_IsNotOverwritten()
+    {
+        Seed(2);
+        var other = new Item { MessageId = 2, Url = Alt, Title = "Ronin", Year = 1998, Status = ItemStatus.Angelegt, Folder = writer.Write("Ronin", 1998, Alt, "p"), Failures = 2 };
+        db.Items.Add(other); db.SaveChanges();
+        // user ignores the second item while the first one is being probed
+        var probe = new FakeProbe { OnProbe = u => { if (u == Old) db.Items.Where(x => x.Id == other.Id).ExecuteUpdate(s => s.SetProperty(x => x.Status, ItemStatus.Ignoriert)); } };
+        await new LinkChecker(db, probe, writer, refresh).CheckAllAsync(Now, CancellationToken.None);
+        Assert.Equal(ItemStatus.Ignoriert, db.Items.AsNoTracking().Single(x => x.Id == other.Id).Status);
+    }
+
+    [Fact]
     public async Task BadItem_DoesNotBlockOthers()
     {
         var bad = new Item { MessageId = 99, Url = Old, Title = "X", Year = null, Status = ItemStatus.Angelegt, Failures = 2 };

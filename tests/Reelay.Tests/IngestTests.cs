@@ -13,6 +13,7 @@ public sealed class IngestTests : IDisposable
     readonly SqliteConnection conn = new("DataSource=:memory:");
     readonly string root = Path.Combine(Path.GetTempPath(), "reelay-in-" + Guid.NewGuid().ToString("N"));
     readonly FakeTimeProvider time = new(T0);
+    readonly FakeProbe probe = new(A, B);
     readonly FakeGateway tg = new(P(40, $"Heat (1995) {A}"), P(42, $"Ronin (1998) {B}"), P(43, "hallo"));
     readonly ServiceProvider sp;
     readonly IServiceScope scope;
@@ -26,7 +27,7 @@ public sealed class IngestTests : IDisposable
         Directory.CreateDirectory(root);
         var s = new ServiceCollection();
         s.AddDbContext<AppDb>(o => o.UseSqlite(conn));
-        s.AddSingleton<ILinkProbe>(new FakeProbe(A, B));
+        s.AddSingleton<ILinkProbe>(probe);
         s.AddSingleton(new LibraryWriter(root));
         s.AddSingleton(Fakes.Refresher());
         s.AddScoped<PostProcessor>();
@@ -151,6 +152,28 @@ public sealed class IngestTests : IDisposable
         await Seed(subscribed: true, lastSeen: 0);
         await Ingest.CatchUpAsync(default);
         Assert.Empty(tg.HistoryCalls);
+    }
+
+    [Fact]
+    public async Task CatchUp_FailingPost_DoesNotBlockFollowing()
+    {
+        await Seed(subscribed: true, lastSeen: 1);
+        probe.OnProbe = u => { if (u == A) throw new InvalidOperationException("boom"); };
+        await Ingest.CatchUpAsync(default);
+        Assert.Equal(43, (await Row()).LastSeenMessageId);
+        Assert.Equal(B, (await db.Items.SingleAsync()).Url);
+    }
+
+    [Fact]
+    public async Task Sync_Connected_CatchesUp_Disconnected_DoesNothing()
+    {
+        await Seed(subscribed: true, lastSeen: 41);
+        tg.IsConnected = false;
+        await Ingest.SyncAsync(default);
+        Assert.Empty(tg.HistoryCalls);
+        tg.IsConnected = true;
+        await Ingest.SyncAsync(default);
+        Assert.Equal([(Id, 41, 1000)], tg.HistoryCalls);
     }
 
     [Fact]

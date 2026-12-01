@@ -57,10 +57,8 @@ public sealed class PostProcessor(AppDb db, ILinkProbe probe, LibraryWriter writ
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task ConfirmAsync(int itemId, string title, int year, CancellationToken ct)
+    public Task ConfirmAsync(int itemId, string title, int year, CancellationToken ct) => LockedAsync(itemId, ct, item =>
     {
-        var item = await db.Items.FindAsync([itemId], ct);
-        if (item is null) return;
         var folder = LibraryWriter.SafeName(title, year);
         if (item.Folder is not null && item.Folder != folder) writer.Delete(item.Folder);
         item.Title = title; item.Year = year;
@@ -68,24 +66,29 @@ public sealed class PostProcessor(AppDb db, ILinkProbe probe, LibraryWriter writ
         item.Folder = writer.Write(title, year, item.Url, item.PostText);
         item.Status = ItemStatus.Angelegt;
         refresh.Changed();
-        await db.SaveChangesAsync(ct);
-    }
+    });
 
-    public async Task IgnoreAsync(int itemId, CancellationToken ct)
-    {
-        var item = await db.Items.FindAsync([itemId], ct);
-        if (item is null) return;
-        item.Status = ItemStatus.Ignoriert;
-        await db.SaveChangesAsync(ct);
-    }
+    public Task IgnoreAsync(int itemId, CancellationToken ct) => LockedAsync(itemId, ct, item => item.Status = ItemStatus.Ignoriert);
 
-    public async Task RemoveAsync(int itemId, CancellationToken ct)
+    public Task RemoveAsync(int itemId, CancellationToken ct) => LockedAsync(itemId, ct, item =>
     {
-        var item = await db.Items.FindAsync([itemId], ct);
-        if (item is null) return;
         if (item.Folder is not null) { writer.Delete(item.Folder); item.Folder = null; refresh.Changed(); }
         item.Status = ItemStatus.Ignoriert;
-        await db.SaveChangesAsync(ct);
+    });
+
+    // UI actions serialize with Ingest and LinkChecker. Never call these while holding Ingest.Gate (SemaphoreSlim is
+    // not reentrant); ProcessAsync runs under the caller's gate and so must not take it.
+    private async Task LockedAsync(int itemId, CancellationToken ct, Action<Item> act)
+    {
+        await Ingest.Gate.WaitAsync(ct);
+        try
+        {
+            var item = await db.Items.FindAsync([itemId], ct); // callers use a fresh scope, so this reads current state
+            if (item is null) return;
+            act(item);
+            await db.SaveChangesAsync(ct);
+        }
+        finally { Ingest.Gate.Release(); }
     }
 
     private static Item New(Post p, string url, ItemStatus status) => new()

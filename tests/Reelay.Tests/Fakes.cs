@@ -8,7 +8,13 @@ public sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> f)
 
 public sealed class FakeProbe(params string[] alive) : ILinkProbe
 {
-    public Task<bool> IsDirectMediaAsync(string url, CancellationToken ct) => Task.FromResult(alive.Contains(url));
+    public Action<string>? OnProbe { get; set; } // may throw to simulate a poison post
+
+    public Task<bool> IsDirectMediaAsync(string url, CancellationToken ct)
+    {
+        OnProbe?.Invoke(url);
+        return Task.FromResult(alive.Contains(url));
+    }
 }
 
 public static class Fakes
@@ -27,7 +33,7 @@ public sealed class FakeGateway(params Post[] posts) : ITelegramGateway
 {
     public List<(long ChatId, int After, int Limit)> HistoryCalls { get; } = [];
     public List<TgChat> Chats { get; } = [];
-    public bool IsConnected => true;
+    public bool IsConnected { get; set; } = true;
     public string? AccountName => "@me";
     public Task<string?> LoginAsync(string? value, CancellationToken ct) => Task.FromResult<string?>(null);
     public Task LogoutAsync() => Task.CompletedTask;

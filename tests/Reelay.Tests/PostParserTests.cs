@@ -14,6 +14,9 @@ public class PostParserTests
         Assert.Equal(["https://a.tv/1.mp4", "https://b.tv/2.m3u8"],
             PostParser.Urls("Link: https://a.tv/1.mp4).", ["https://b.tv/2.m3u8", "https://a.tv/1.mp4"]));
 
+    [Fact] public void Urls_IgnoresNonHttpEntity() =>
+        Assert.Empty(PostParser.Urls("", ["tg://x?u=https://y", "javascript:alert('https://y')"]));
+
     [Fact] public void Urls_IgnoresNonHttp() =>
         Assert.Empty(PostParser.Urls("tg://join?x ftp://a/b", []));
 }

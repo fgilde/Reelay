@@ -36,10 +36,13 @@ Reelay ist nur für legale, frei verfügbare Inhalte gedacht. Abonniere ausschli
 
 ```
 dotnet test
-ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/Reelay
+ASPNETCORE_ENVIRONMENT=Development REELAY_PASSWORD=x REELAY_TG_API_ID=1 REELAY_TG_API_HASH=x   REELAY_LIBRARY=$PWD/tmp/lib REELAY_DATA=$PWD/tmp/data dotnet run --project src/Reelay
 ```
 
 `Development` ist nötig, weil statische Web-Assets nur dort aus dem Build-Output aufgelöst werden.
+Ohne die `REELAY_*`-Variablen startet die App nicht. Absolute Pfade (`$PWD/…`) verwenden: relative
+Pfade beziehen sich bei `dotnet run` auf `src/Reelay`, und die Defaults `/library` und `/data` liegen
+unter Windows im Laufwerks-Root. Für echten Telegram-Zugriff eigene `api_id`/`api_hash` von my.telegram.org eintragen.
 
 ## Build und Deploy
 

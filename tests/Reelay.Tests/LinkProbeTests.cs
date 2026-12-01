@@ -38,6 +38,12 @@ public class LinkProbeTests
         Assert.False(await probe.IsDirectMediaAsync("https://a/x.mp4", default));
     }
 
+    [Fact] public async Task UnexpectedException_IsFalse()
+    {
+        var probe = new LinkProbe(new HttpClient(new StubHandler(_ => throw new NotSupportedException())));
+        Assert.False(await probe.IsDirectMediaAsync("https://a/x.mp4", default));
+    }
+
     [Fact] public async Task HeadWithoutContentType_RangeGetDecides()
     {
         var seen = new List<string>();

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Reelay.Data;
+using Reelay.Telegram;
 
 namespace Reelay.Core;
 
@@ -7,18 +8,27 @@ public sealed class LinkChecker(AppDb db, ILinkProbe probe, LibraryWriter writer
 {
     public async Task CheckAllAsync(DateTimeOffset now, CancellationToken ct)
     {
-        var items = await db.Items.Where(i => i.Status == ItemStatus.Angelegt).ToListAsync(ct);
-        foreach (var item in items)
+        var ids = await db.Items.Where(i => i.Status == ItemStatus.Angelegt).OrderBy(i => i.Id).Select(i => i.Id).ToListAsync(ct);
+        foreach (var id in ids)
         {
+            // ponytail: holds Ingest.Gate during the HTTP probes of one item (live posts wait up to ~minutes);
+            // probe outside the gate and re-check before saving if that ever hurts
+            await Ingest.Gate.WaitAsync(ct);
             try
             {
+                // fresh state: Ingest or a UI action may have changed or removed it since the id list was read
+                var item = await db.Items.FindAsync([id], ct);
+                if (item is null) continue;
+                await db.Entry(item).ReloadAsync(ct);
+                if (item.Status != ItemStatus.Angelegt) continue;
                 await CheckAsync(item, now, ct);
                 await db.SaveChangesAsync(ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                log?.LogError(ex, "Link check failed for item {Id}", item.Id);
+                log?.LogError(ex, "Link check failed for item {Id}", id);
             }
+            finally { Ingest.Gate.Release(); }
         }
     }
 

@@ -17,6 +17,16 @@ public class LibraryWriterTests : IDisposable
     [Fact] public void SafeName_LongTitle_Truncated() =>
         Assert.True(LibraryWriter.SafeName(new string('a', 500), 2000).Length <= 127);
 
+    [Theory]
+    [InlineData("Ж", 120)] // 2 bytes in UTF-8
+    [InlineData("😀", 60)] // surrogate pair, 4 bytes
+    public void SafeName_MultiByte_FitsLinuxByteLimit(string unit, int n)
+    {
+        var name = LibraryWriter.SafeName(string.Concat(Enumerable.Repeat(unit, n)), 2012);
+        Assert.True(System.Text.Encoding.UTF8.GetByteCount(name + ".strm.tmp") <= 255);
+        new System.Text.UTF8Encoding(false, true).GetByteCount(name); // throws on a split surrogate pair
+    }
+
     [Fact] public void Write_CreatesStrmAndNfo()
     {
         var w = new LibraryWriter(root);

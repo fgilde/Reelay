@@ -43,6 +43,21 @@ public class JellyfinRefresherTests
     }
 
     [Fact]
+    public async Task Refresh_ErrorStatus_KeepsPending_RetriesLater()
+    {
+        var t = new FakeTimeProvider();
+        var o = new ReelayOptions("pw", 1, "h", "/library", "/data", "http://jf:8096/", "k");
+        var r = Fakes.Refresher(o, new StubHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable)), t);
+        r.Changed();
+        t.Advance(TimeSpan.FromMinutes(2));
+        await r.TickAsync(CancellationToken.None);
+        Assert.Equal(1, r.PendingChanges);
+        Assert.False(r.Due());
+        t.Advance(TimeSpan.FromMinutes(2));
+        Assert.True(r.Due());
+    }
+
+    [Fact]
     public async Task Refresh_BadUrl_DoesNotThrow_AndResets()
     {
         var t = new FakeTimeProvider();

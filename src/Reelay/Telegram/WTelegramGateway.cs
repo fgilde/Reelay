@@ -21,17 +21,21 @@ public sealed class WTelegramGateway : ITelegramGateway, IDisposable
         Helpers.Log = (lvl, s) => { if (lvl >= 3) log.Log((LogLevel)lvl, "{Msg}", s); };
     }
 
-    public bool IsConnected => client?.User is not null;
+    // Disconnected: WTelegram gave up auto-reconnecting; Ingest's loop then resumes the session via InitAsync
+    public bool IsConnected => client is { User: not null, Disconnected: false };
     public string? AccountName { get; private set; }
     public event Func<Post, Task>? PostReceived;
 
     // Resumes an existing session without prompting; no session → stays disconnected, no network.
+    // Called again by Ingest every 5 minutes while disconnected.
     public async Task InitAsync(CancellationToken ct)
     {
         if (!File.Exists(session)) return;
         await gate.WaitAsync(ct);
         try
         {
+            if (IsConnected || next is not null) return; // never interfere with a login pending in the UI
+            Reset(); // dispose a dropped client before resuming
             var c = NewClient(resume: true);
             await c.LoginUserIfNeeded(reloginOnFailedResume: false).WaitAsync(TimeSpan.FromSeconds(30), ct);
             LoggedIn();

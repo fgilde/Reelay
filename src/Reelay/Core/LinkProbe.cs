@@ -32,8 +32,7 @@ public sealed class LinkProbe(HttpClient http) : ILinkProbe
             using var res = await http.SendAsync(get, HttpCompletionOption.ResponseHeadersRead, ct);
             return res.IsSuccessStatusCode && IsMedia(res.Content.Headers.ContentType?.ToString(), url);
         }
-        catch (Exception e) when (e is HttpRequestException or UriFormatException or InvalidOperationException
-                                  || e is OperationCanceledException && !ct.IsCancellationRequested)
+        catch (Exception) when (!ct.IsCancellationRequested) // also NotSupportedException etc.: one bad URL must never poison a post
         {
             return false;
         }
