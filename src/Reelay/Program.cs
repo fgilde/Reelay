@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Reelay.Core;
 using Reelay.Data;
+using Reelay.Telegram;
 using Reelay.Components;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -28,6 +29,10 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<JellyfinRefresher>
 builder.Services.AddScoped<PostProcessor>();
 builder.Services.AddScoped<LinkChecker>();
 builder.Services.AddHostedService<LinkCheckService>();
+builder.Services.AddSingleton<ITelegramGateway, WTelegramGateway>();
+builder.Services.AddSingleton<Ingest>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Ingest>());
+builder.Services.AddScoped<ChatService>();
 
 // Add services to the container.
 builder.Services.AddRazorComponents()

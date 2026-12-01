@@ -22,3 +22,23 @@ public static class Fakes
     public static JellyfinRefresher Refresher(ReelayOptions o, HttpMessageHandler h, TimeProvider time) =>
         new(o, new HttpClient(h), time, Microsoft.Extensions.Logging.Abstractions.NullLogger<JellyfinRefresher>.Instance);
 }
+
+public sealed class FakeGateway(params Post[] posts) : ITelegramGateway
+{
+    public List<(long ChatId, int After, int Limit)> HistoryCalls { get; } = [];
+    public List<TgChat> Chats { get; } = [];
+    public bool IsConnected => true;
+    public string? AccountName => "@me";
+    public Task<string?> LoginAsync(string? value, CancellationToken ct) => Task.FromResult<string?>(null);
+    public Task LogoutAsync() => Task.CompletedTask;
+    public Task<IReadOnlyList<TgChat>> ListChatsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<TgChat>>(Chats);
+
+    public Task<IReadOnlyList<Post>> HistoryAsync(long chatId, int afterMessageId, int limit, CancellationToken ct)
+    {
+        HistoryCalls.Add((chatId, afterMessageId, limit));
+        return Task.FromResult<IReadOnlyList<Post>>(posts.Where(p => p.ChatId == chatId && p.MessageId > afterMessageId)
+            .OrderBy(p => p.MessageId).TakeLast(limit).ToList());
+    }
+
+    public event Func<Post, Task>? PostReceived { add { } remove { } }
+}
