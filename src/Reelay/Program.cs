@@ -1,3 +1,4 @@
+using Reelay.Core;
 using Reelay.Components;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -15,6 +16,7 @@ catch (ReelayConfigException ex)
     return 1;
 }
 builder.Services.AddSingleton(options);
+builder.Services.AddHttpClient<ILinkProbe, LinkProbe>(c => c.Timeout = TimeSpan.FromSeconds(20));
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
