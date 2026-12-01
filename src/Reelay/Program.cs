@@ -1,4 +1,6 @@
+using Microsoft.EntityFrameworkCore;
 using Reelay.Core;
+using Reelay.Data;
 using Reelay.Components;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -18,12 +20,21 @@ catch (ReelayConfigException ex)
 builder.Services.AddSingleton(options);
 builder.Services.AddHttpClient<ILinkProbe, LinkProbe>(c => c.Timeout = TimeSpan.FromSeconds(20));
 builder.Services.AddSingleton(new LibraryWriter(options.Library));
+builder.Services.AddDbContext<AppDb>(o => o.UseSqlite($"Data Source={Path.Combine(options.Data, "reelay.db")}"));
+builder.Services.AddHttpClient();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(sp => new JellyfinRefresher(sp.GetRequiredService<ReelayOptions>(), sp.GetRequiredService<IHttpClientFactory>().CreateClient(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<JellyfinRefresher>>()));
+builder.Services.AddScoped<PostProcessor>();
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 var app = builder.Build();
+
+Directory.CreateDirectory(options.Data);
+using (var scope = app.Services.CreateScope())
+    scope.ServiceProvider.GetRequiredService<AppDb>().Database.EnsureCreated();
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())

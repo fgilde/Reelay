@@ -18,6 +18,8 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="Reelay.Core" />
+    <Using Include="Reelay.Data" />
+    <Using Include="Reelay.Telegram" />
   </ItemGroup>
 
   <ItemGroup>
