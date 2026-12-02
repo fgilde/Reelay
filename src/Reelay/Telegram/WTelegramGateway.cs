@@ -122,13 +122,8 @@ public sealed class WTelegramGateway : ITelegramGateway, IDisposable
     // diagnostics: raw structure of messages [fromId, fromId+count), to see where a channel hides its links
     public async Task<string> RawAsync(long chatId, int fromId, int count)
     {
-        var c = Connected();
-        if (!chats.TryGetValue(chatId, out var chat)) chats = (await c.Messages_GetAllChats()).chats;
-        if (!chats.TryGetValue(chatId, out chat)) return "chat not found";
-        var ids = Enumerable.Range(fromId, Math.Clamp(count, 1, 100)).Select(i => (InputMessage)new InputMessageID { id = i }).ToArray();
-        var r = chat is Channel ch ? await c.Channels_GetMessages(ch, ids) : await c.Messages_GetMessages(ids);
         var sb = new System.Text.StringBuilder();
-        foreach (var mb in r.Messages)
+        foreach (var mb in await MessagesAsync(chatId, Enumerable.Range(fromId, Math.Clamp(count, 1, 100))))
         {
             sb.AppendLine($"=== #{mb.ID} {mb.GetType().Name}");
             if (mb is not Message m) continue;
@@ -147,6 +142,28 @@ public sealed class WTelegramGateway : ITelegramGateway, IDisposable
         }
         return sb.ToString();
     }
+
+    // The video file of a message as a seekable stream (HTTP range requests); null if the message has none.
+    public async Task<(Stream Stream, string Mime)?> OpenVideoAsync(long chatId, int messageId)
+    {
+        async Task<Document?> Video() =>
+            (await MessagesAsync(chatId, [messageId])).OfType<Message>().FirstOrDefault()?.media is MessageMediaDocument { document: Document d } && IsVideo(d) ? d : null;
+        if (await Video() is not { } doc) return null;
+        // negative = media DC, as WTelegram's own DownloadFileAsync does
+        var dc = await Connected().GetClientForDC(-doc.dc_id, true);
+        return (new TelegramFileStream(dc, doc, Video), doc.mime_type);
+    }
+
+    async Task<MessageBase[]> MessagesAsync(long chatId, IEnumerable<int> ids)
+    {
+        var c = Connected();
+        if (!chats.TryGetValue(chatId, out var chat)) chats = (await c.Messages_GetAllChats()).chats;
+        if (!chats.TryGetValue(chatId, out chat)) return [];
+        var input = ids.Select(i => (InputMessage)new InputMessageID { id = i }).ToArray();
+        return (chat is Channel ch ? await c.Channels_GetMessages(ch, input) : await c.Messages_GetMessages(input)).Messages;
+    }
+
+    static bool IsVideo(Document d) => d.mime_type?.StartsWith("video/", StringComparison.OrdinalIgnoreCase) == true;
 
     public void Dispose() => Reset();
 
@@ -202,6 +219,58 @@ public sealed class WTelegramGateway : ITelegramGateway, IDisposable
         var urls = (m.entities ?? []).OfType<MessageEntityTextUrl>().Select(e => e.url).ToList();
         if (m.media is MessageMediaWebPage { webpage: WebPage wp }) urls.Add(wp.url);
         return new Post(chatId, m.id, sender.ID, name, m.message ?? "", urls,
-            new DateTimeOffset(DateTime.SpecifyKind(m.date, DateTimeKind.Utc)));
+            new DateTimeOffset(DateTime.SpecifyKind(m.date, DateTimeKind.Utc)),
+            m.media is MessageMediaDocument { document: Document d } && IsVideo(d) ? d.Filename ?? "" : null);
     }
+}
+
+// Read-only seekable view of a Telegram file, so ASP.NET's range processing can serve Jellyfin's seeks from it.
+// ponytail: fetches one 1 MB block per read, no read-ahead; parallel prefetch if playback ever stutters
+sealed class TelegramFileStream(Client dc, Document doc, Func<Task<Document?>> refresh) : Stream
+{
+    const int Block = 1 << 20; // Telegram: offset and limit aligned so a request never crosses a 1 MB boundary
+    long blockStart = -1;
+    byte[] block = [];
+
+    public override bool CanRead => true;
+    public override bool CanSeek => true;
+    public override bool CanWrite => false;
+    public override long Length => doc.size;
+    public override long Position { get; set; }
+
+    public override long Seek(long offset, SeekOrigin origin) =>
+        Position = origin switch { SeekOrigin.Begin => offset, SeekOrigin.Current => Position + offset, _ => Length + offset };
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+    {
+        if (Position >= Length) return 0;
+        var start = Position / Block * Block;
+        if (start != blockStart) { block = await FetchAsync(start); blockStart = start; }
+        var n = (int)Math.Min(buffer.Length, block.Length - (Position - start));
+        if (n <= 0) return 0;
+        block.AsMemory((int)(Position - start), n).CopyTo(buffer);
+        Position += n;
+        return n;
+    }
+
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) =>
+        ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+
+    public override int Read(byte[] buffer, int offset, int count) =>
+        ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+
+    async Task<byte[]> FetchAsync(long offset)
+    {
+        try { return ((Upload_File)await dc.Upload_GetFile(doc.ToFileLocation(), offset, Block)).bytes; }
+        catch (RpcException ex) when (ex.Message.StartsWith("FILE_REFERENCE_"))
+        {
+            // the file reference expires after a while; a fresh copy of the message renews it
+            doc = await refresh() ?? throw new InvalidOperationException("Telegram video is gone");
+            return ((Upload_File)await dc.Upload_GetFile(doc.ToFileLocation(), offset, Block)).bytes;
+        }
+    }
+
+    public override void Flush() { }
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }

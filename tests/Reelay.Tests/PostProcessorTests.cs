@@ -12,6 +12,7 @@ public sealed class PostProcessorTests : IDisposable
     readonly AppDb db;
     readonly JellyfinRefresher refresh = Fakes.Refresher();
     readonly PostProcessor pp;
+    static readonly ReelayOptions Opt = new("pw", 1, "h", "/library", "/data", null, null, "http://reelay:8080");
 
     public PostProcessorTests()
     {
@@ -19,7 +20,7 @@ public sealed class PostProcessorTests : IDisposable
         db = new AppDb(new DbContextOptionsBuilder<AppDb>().UseSqlite(conn).Options);
         db.Database.EnsureCreated();
         Directory.CreateDirectory(root);
-        pp = new PostProcessor(db, new FakeProbe(A, B, C), new LibraryWriter(root), refresh);
+        pp = new PostProcessor(db, new FakeProbe(A, B, C), new LibraryWriter(root), refresh, Opt);
     }
 
     public void Dispose()
@@ -149,5 +150,41 @@ public sealed class PostProcessorTests : IDisposable
         Assert.Equal(C, i.Url);
         Assert.Contains(B, i.AlternativeUrls);
         Assert.Contains(C, File.ReadAllText(Path.Combine(root, "Heat (1995)", "Heat (1995).strm")));
+    }
+
+    static Post Video(string caption, string file, int msg = 5) => new(1, msg, 7, "Bob", caption, [], T0, file);
+
+    [Fact]
+    public async Task TelegramVideo_StreamedFromReelay_TitleFromCaption()
+    {
+        await pp.ProcessAsync(Video("Blade Runner 2049 - 2017", "x.mp4"), default);
+        var i = await db.Items.SingleAsync();
+        Assert.Equal(ItemStatus.Angelegt, i.Status);
+        Assert.Equal(("Blade Runner 2049", 2017), (i.Title, i.Year));
+        Assert.Equal($"http://reelay:8080/stream/1/5?k={TelegramStream.Key("pw", 1, 5)}", i.Url);
+        Assert.Equal(i.Url, File.ReadAllText(Path.Combine(root, "Blade Runner 2049 (2017)", "Blade Runner 2049 (2017).strm")));
+    }
+
+    [Fact]
+    public async Task TelegramVideo_WithoutCaption_TitleFromFileName()
+    {
+        await pp.ProcessAsync(Video("", "Heat - 1995.mp4"), default);
+        Assert.Equal(("Heat", 1995), await db.Items.Select(i => ValueTuple.Create(i.Title, i.Year)).SingleAsync());
+    }
+
+    [Fact]
+    public async Task TelegramVideo_WithoutPublicUrl_Skipped()
+    {
+        var noUrl = new PostProcessor(db, new FakeProbe(), new LibraryWriter(root), refresh, Opt with { PublicUrl = null });
+        await noUrl.ProcessAsync(Video("Heat - 1995", "h.mp4"), default);
+        Assert.Empty(db.Items);
+    }
+
+    [Fact]
+    public void StreamKey_BoundToMessage()
+    {
+        Assert.True(TelegramStream.Valid("pw", 1, 5, TelegramStream.Key("pw", 1, 5)));
+        Assert.False(TelegramStream.Valid("pw", 1, 6, TelegramStream.Key("pw", 1, 5)));
+        Assert.False(TelegramStream.Valid("pw", 1, 5, null));
     }
 }

@@ -57,6 +57,7 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 var app = builder.Build();
+if (options.PublicUrl is null) app.Logger.LogWarning("REELAY_PUBLIC_URL is not set: video files posted in Telegram are skipped");
 
 Directory.CreateDirectory(options.Data);
 using (var scope = app.Services.CreateScope())
@@ -95,6 +96,12 @@ app.MapPost("/auth/logout", async (HttpContext ctx, IFormCollection form) => // 
     await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     return Results.Redirect("/login");
 });
+
+// Jellyfin plays the .strm files of Telegram videos from here; the key in the URL stands in for the login
+app.MapMethods("/stream/{chatId:long}/{msgId:int}", ["GET", "HEAD"], async (long chatId, int msgId, string? k, ITelegramGateway tg) =>
+    TelegramStream.Valid(options.Password, chatId, msgId, k) && tg is WTelegramGateway { IsConnected: true } w
+        && await w.OpenVideoAsync(chatId, msgId) is { } v
+        ? Results.Stream(v.Stream, v.Mime, enableRangeProcessing: true) : Results.NotFound());
 
 app.MapGet("/debug/raw/{chatId:long}", async (long chatId, int from, int? count, ITelegramGateway tg) =>
     tg is WTelegramGateway w ? Results.Text(await w.RawAsync(chatId, from, count ?? 10)) : Results.NotFound())

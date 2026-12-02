@@ -8,6 +8,7 @@ public class PostParserTests
     [InlineData("Blade Runner 2049", "Blade Runner 2049", null)]  // number belongs to the title
     [InlineData("Blade Runner 2049 (2017)", "Blade Runner 2049", 2017)]
     [InlineData("1917 - 2019", "1917", 2019)]
+    [InlineData("Blade Runner 2049 - 2017", "Blade Runner 2049", 2017)] // Telegram video caption style
     [InlineData("2001: Odyssee im Weltraum (1968)", "2001: Odyssee im Weltraum", 1968)]
     [InlineData("Heat [1995]", "Heat", 1995)]
     [InlineData("Heat, 1995", "Heat", 1995)]

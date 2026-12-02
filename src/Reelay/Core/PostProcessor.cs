@@ -4,15 +4,17 @@ using Reelay.Telegram;
 
 namespace Reelay.Core;
 
-public sealed class PostProcessor(AppDb db, ILinkProbe probe, LibraryWriter writer, JellyfinRefresher refresh)
+public sealed class PostProcessor(AppDb db, ILinkProbe probe, LibraryWriter writer, JellyfinRefresher refresh, ReelayOptions o)
 {
     public async Task ProcessAsync(Post post, CancellationToken ct)
     {
         var urls = PostParser.Urls(post.Text, post.EntityUrls);
-        if (urls.Count == 0) return;
+        // a video file in Telegram itself is streamed by Reelay (/stream), which needs the address Jellyfin reaches it at
+        var stream = post.Video is not null && o.PublicUrl is not null ? TelegramStream.Url(o, post.ChatId, post.MessageId) : null;
+        if (urls.Count == 0 && stream is null) return;
         if (await db.Items.AnyAsync(i => i.ChatId == post.ChatId && i.MessageId == post.MessageId, ct)) return;
 
-        var direct = new List<string>();
+        var direct = stream is null ? new List<string>() : [stream];
         foreach (var u in urls)
         {
             if (await probe.IsDirectMediaAsync(u, ct)) direct.Add(u);
@@ -21,7 +23,9 @@ public sealed class PostProcessor(AppDb db, ILinkProbe probe, LibraryWriter writ
 
         if (direct.Count > 0)
         {
-            var (title, year) = PostParser.TitleAndYear(post.Text);
+            // video without caption: "Heat - 1995.mp4" carries title and year too
+            var (title, year) = PostParser.TitleAndYear(post.Text.Trim().Length > 0 || post.Video is null
+                ? post.Text : Path.GetFileNameWithoutExtension(post.Video));
             var item = New(post, direct[0], ItemStatus.Pruefen);
             item.AlternativeUrls = string.Join('\n', direct.Skip(1));
             item.Title = title; item.Year = year;

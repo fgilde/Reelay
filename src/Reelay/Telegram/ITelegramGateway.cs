@@ -1,6 +1,7 @@
 namespace Reelay.Telegram;
 
-public sealed record Post(long ChatId, int MessageId, long SenderId, string SenderName, string Text, IReadOnlyList<string> EntityUrls, DateTimeOffset Date);
+public sealed record Post(long ChatId, int MessageId, long SenderId, string SenderName, string Text, IReadOnlyList<string> EntityUrls, DateTimeOffset Date,
+    string? Video = null /* file name of a video file attached in Telegram */);
 
 public sealed record TgChat(long Id, string Name, string Type /* "Gruppe" | "Kanal" */, int? Members);
 

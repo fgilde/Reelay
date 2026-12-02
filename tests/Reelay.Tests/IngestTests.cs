@@ -30,6 +30,7 @@ public sealed class IngestTests : IDisposable
         s.AddSingleton<ILinkProbe>(probe);
         s.AddSingleton(new LibraryWriter(root));
         s.AddSingleton(Fakes.Refresher());
+        s.AddSingleton(new ReelayOptions("pw", 1, "h", root, "/data", null, null));
         s.AddScoped<PostProcessor>();
         s.AddSingleton<ITelegramGateway>(tg);
         s.AddSingleton<TimeProvider>(time);

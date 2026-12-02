@@ -24,6 +24,7 @@ Reelay ist nur für legale, frei verfügbare Inhalte gedacht. Abonniere ausschli
 | `REELAY_LIBRARY` | nein (`/library`) | Zielordner für `.strm` |
 | `REELAY_DATA` | nein (`/data`) | DB + Telegram-Sitzung |
 | `REELAY_JELLYFIN_URL`, `REELAY_JELLYFIN_KEY` | nein | für den automatischen Scan |
+| `REELAY_PUBLIC_URL` | nein | Adresse, unter der Jellyfin Reelay erreicht (z. B. `http://host:8080`). Nötig für Videodateien, die direkt in Telegram gepostet werden: Reelay streamt sie dann selbst unter `/stream/…`. Fehlt sie, werden solche Posts übersprungen |
 | `TZ` | nein | z. B. `Europe/Berlin`, für lokale Zeiten in der Oberfläche |
 
 ## Sicherheit

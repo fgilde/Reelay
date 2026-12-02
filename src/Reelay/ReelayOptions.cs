@@ -2,7 +2,7 @@ public sealed class ReelayConfigException(string message) : Exception(message);
 
 public sealed record ReelayOptions(
     string Password, int TgApiId, string TgApiHash, string Library, string Data,
-    string? JellyfinUrl, string? JellyfinKey)
+    string? JellyfinUrl, string? JellyfinKey, string? PublicUrl = null)
 {
     public static ReelayOptions FromEnvironment(IReadOnlyDictionary<string, string?> env)
     {
@@ -14,6 +14,6 @@ public sealed record ReelayOptions(
 
         return new(Req("REELAY_PASSWORD"), apiId, Req("REELAY_TG_API_HASH"),
             Get("REELAY_LIBRARY") ?? "/library", Get("REELAY_DATA") ?? "/data",
-            Get("REELAY_JELLYFIN_URL"), Get("REELAY_JELLYFIN_KEY"));
+            Get("REELAY_JELLYFIN_URL"), Get("REELAY_JELLYFIN_KEY"), Get("REELAY_PUBLIC_URL")?.TrimEnd('/'));
     }
 }
