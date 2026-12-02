@@ -96,6 +96,10 @@ app.MapPost("/auth/logout", async (HttpContext ctx, IFormCollection form) => // 
     return Results.Redirect("/login");
 });
 
+app.MapGet("/debug/raw/{chatId:long}", async (long chatId, int from, int? count, ITelegramGateway tg) =>
+    tg is WTelegramGateway w ? Results.Text(await w.RawAsync(chatId, from, count ?? 10)) : Results.NotFound())
+    .RequireAuthorization();
+
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

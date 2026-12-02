@@ -119,6 +119,35 @@ public sealed class WTelegramGateway : ITelegramGateway, IDisposable
         return result;
     }
 
+    // diagnostics: raw structure of messages [fromId, fromId+count), to see where a channel hides its links
+    public async Task<string> RawAsync(long chatId, int fromId, int count)
+    {
+        var c = Connected();
+        if (!chats.TryGetValue(chatId, out var chat)) chats = (await c.Messages_GetAllChats()).chats;
+        if (!chats.TryGetValue(chatId, out chat)) return "chat not found";
+        var ids = Enumerable.Range(fromId, Math.Clamp(count, 1, 100)).Select(i => (InputMessage)new InputMessageID { id = i }).ToArray();
+        var r = chat is Channel ch ? await c.Channels_GetMessages(ch, ids) : await c.Messages_GetMessages(ids);
+        var sb = new System.Text.StringBuilder();
+        foreach (var mb in r.Messages)
+        {
+            sb.AppendLine($"=== #{mb.ID} {mb.GetType().Name}");
+            if (mb is not Message m) continue;
+            sb.AppendLine($"grouped={m.grouped_id} reply_to={(m.reply_to as MessageReplyHeader)?.reply_to_msg_id} media={m.media?.GetType().Name} date={m.date:u}");
+            switch (m.media)
+            {
+                case MessageMediaDocument { document: Document d }: sb.AppendLine($"doc mime={d.mime_type} size={d.size} name={d.Filename}"); break;
+                case MessageMediaWebPage { webpage: var w }: sb.AppendLine($"webpage {w.GetType().Name} {(w as WebPage)?.url}"); break;
+            }
+            sb.AppendLine("text: " + m.message);
+            foreach (var e in m.entities ?? [])
+                sb.AppendLine($"entity {e.GetType().Name} {(e as MessageEntityTextUrl)?.url} [{(m.message ?? "").Substring(Math.Min(e.offset, (m.message ?? "").Length), Math.Max(0, Math.Min(e.length, (m.message ?? "").Length - e.offset)))}]");
+            if (m.reply_markup is ReplyInlineMarkup rim)
+                foreach (var b in rim.rows.SelectMany(row => row.buttons))
+                    sb.AppendLine($"button {b.type?.GetType().Name} '{b.text}' {(b.type as InlineButtonTypeUrl)?.url}");
+        }
+        return sb.ToString();
+    }
+
     public void Dispose() => Reset();
 
     Client NewClient(bool resume = false)
