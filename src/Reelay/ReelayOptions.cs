@@ -4,6 +4,9 @@ public sealed record ReelayOptions(
     string Password, int TgApiId, string TgApiHash, string Library, string Data,
     string? JellyfinUrl, string? JellyfinKey, string? PublicUrl = null)
 {
+    // signs /stream links (TelegramStream); null = REELAY_PASSWORD
+    public string? StreamSecret { get; init; }
+
     public static ReelayOptions FromEnvironment(IReadOnlyDictionary<string, string?> env)
     {
         string? Get(string k) => env.TryGetValue(k, out var v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;

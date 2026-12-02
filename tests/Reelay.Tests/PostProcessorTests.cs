@@ -12,7 +12,7 @@ public sealed class PostProcessorTests : IDisposable
     readonly AppDb db;
     readonly JellyfinRefresher refresh = Fakes.Refresher();
     readonly PostProcessor pp;
-    static readonly ReelayOptions Opt = new("pw", 1, "h", "/library", "/data", null, null, "http://reelay:8080");
+    static readonly ReelayOptions Opt = new("pw", 1, "h", "/library", "/data", null, null, "http://reelay:8080") { StreamSecret = "s" };
 
     public PostProcessorTests()
     {
@@ -161,7 +161,7 @@ public sealed class PostProcessorTests : IDisposable
         var i = await db.Items.SingleAsync();
         Assert.Equal(ItemStatus.Angelegt, i.Status);
         Assert.Equal(("Blade Runner 2049", 2017), (i.Title, i.Year));
-        Assert.Equal($"http://reelay:8080/stream/1/5?k={TelegramStream.Key("pw", 1, 5)}", i.Url);
+        Assert.Equal($"http://reelay:8080/stream/1/5?k={TelegramStream.Key("s", 1, 5)}", i.Url);
         Assert.Equal(i.Url, File.ReadAllText(Path.Combine(root, "Blade Runner 2049 (2017)", "Blade Runner 2049 (2017).strm")));
     }
 
@@ -181,10 +181,21 @@ public sealed class PostProcessorTests : IDisposable
     }
 
     [Fact]
-    public void StreamKey_BoundToMessage()
+    public void StreamKey_SecretOrLegacyPassword_BoundToMessage()
     {
-        Assert.True(TelegramStream.Valid("pw", 1, 5, TelegramStream.Key("pw", 1, 5)));
-        Assert.False(TelegramStream.Valid("pw", 1, 6, TelegramStream.Key("pw", 1, 5)));
-        Assert.False(TelegramStream.Valid("pw", 1, 5, null));
+        Assert.True(TelegramStream.Valid(Opt, 1, 5, TelegramStream.Key("s", 1, 5)));
+        Assert.True(TelegramStream.Valid(Opt, 1, 5, TelegramStream.Key("pw", 1, 5))); // links from before the secret
+        Assert.False(TelegramStream.Valid(Opt, 1, 6, TelegramStream.Key("s", 1, 5)));
+        Assert.False(TelegramStream.Valid(Opt with { Password = "new" }, 1, 5, TelegramStream.Key("pw", 1, 5)));
+        Assert.False(TelegramStream.Valid(Opt, 1, 5, null));
+    }
+
+    [Fact]
+    public void StreamSecret_CreatedOnce()
+    {
+        var dir = Path.Combine(root, "data");
+        var s = TelegramStream.LoadSecret(dir);
+        Assert.Equal(64, s.Length);
+        Assert.Equal(s, TelegramStream.LoadSecret(dir));
     }
 }

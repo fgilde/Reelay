@@ -17,6 +17,7 @@ try
     var env = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
         .ToDictionary(e => (string)e.Key, e => (string?)e.Value);
     options = ReelayOptions.FromEnvironment(env);
+    options = options with { StreamSecret = TelegramStream.LoadSecret(options.Data) };
 }
 catch (ReelayConfigException ex)
 {
@@ -99,7 +100,7 @@ app.MapPost("/auth/logout", async (HttpContext ctx, IFormCollection form) => // 
 
 // Jellyfin plays the .strm files of Telegram videos from here; the key in the URL stands in for the login
 app.MapMethods("/stream/{chatId:long}/{msgId:int}", ["GET", "HEAD"], async (long chatId, int msgId, string? k, ITelegramGateway tg) =>
-    TelegramStream.Valid(options.Password, chatId, msgId, k) && tg is WTelegramGateway { IsConnected: true } w
+    TelegramStream.Valid(options, chatId, msgId, k) && tg is WTelegramGateway { IsConnected: true } w
         && await w.OpenVideoAsync(chatId, msgId) is { } v
         ? Results.Stream(v.Stream, v.Mime, enableRangeProcessing: true) : Results.NotFound());
 
