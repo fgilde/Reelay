@@ -1,0 +1,48 @@
+name: Image
+
+# Tests, then publishes ghcr.io/fgilde/reelay (amd64 + arm64) via the .NET SDK container
+# support: :latest + :sha-<short> for main, :X.Y.Z for tags vX.Y.Z.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - run: dotnet test -c Release
+
+      - name: Tags
+        if: github.event_name != 'pull_request'
+        id: tags
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "list=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "list=latest;sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish image
+        if: github.event_name != 'pull_request'
+        env:
+          SDK_CONTAINER_REGISTRY_UNAME: ${{ github.actor }}
+          SDK_CONTAINER_REGISTRY_PWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: >
+          dotnet publish src/Reelay -c Release -t:PublishContainer
+          -p:ContainerRegistry=ghcr.io
+          -p:ContainerRepository=fgilde/reelay
+          -p:ContainerImageTags='"${{ steps.tags.outputs.list }}"'
+          -p:ContainerRuntimeIdentifiers='"linux-x64;linux-arm64"'

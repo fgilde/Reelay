@@ -44,38 +44,22 @@ Ohne die `REELAY_*`-Variablen startet die App nicht. Absolute Pfade (`$PWD/…`)
 Pfade beziehen sich bei `dotnet run` auf `src/Reelay`, und die Defaults `/library` und `/data` liegen
 unter Windows im Laufwerks-Root. Für echten Telegram-Zugriff eigene `api_id`/`api_hash` von my.telegram.org eintragen.
 
-## Build und Deploy
+## Image
+
+Fertiges Image (amd64 + arm64): `ghcr.io/fgilde/reelay:latest`, Versionen als `vX.Y.Z`.
+Gebaut per GitHub Actions bei jedem Push auf `main` und bei Tags `v*`.
 
 ```
-dotnet publish src/Reelay -c Release -t:PublishContainer -p:ContainerImageTag=v1
-docker save reelay:v1 | ssh <host> docker load
+docker run -d -p 8080:8080   -e REELAY_PASSWORD=... -e REELAY_TG_API_ID=... -e REELAY_TG_API_HASH=...   -e TZ=Europe/Berlin   -v reelay-data:/data -v /pfad/zur/jellyfin/bibliothek/Telegram:/library   ghcr.io/fgilde/reelay:latest
 ```
 
 - Container-Port `8080`.
-- Volumes `/library` (Ziel der `.strm`) und `/data` müssen eingebunden und für uid 1654 (Benutzer `app`) beschreibbar sein. Frisch angelegte Docker-Named-Volumes gehören root: einmal `chown 1654:1654` ausführen, sonst bricht der Start mit „Access to the path '/data' is denied“ ab.
-- Zeitzone per `TZ` setzen (im Basisimage vorhanden).
+- `/data` (DB, Telegram-Sitzung) und `/library` (Ziel der `.strm`) einbinden.
+- Den Bibliotheksordner in Jellyfin einer Film-Bibliothek hinzufügen (Dashboard › Bibliotheken).
+- Für den automatischen Scan `REELAY_JELLYFIN_URL` und einen API-Key aus Jellyfin (Dashboard › API-Schlüssel) setzen.
 
-AspireUI-Beispiel (Platzhalter ersetzen, Secrets aus dem Vault holen, nie ins Repo):
+Lokal bauen: `dotnet publish src/Reelay -c Release -t:PublishContainer`.
 
-```csharp
-var reelay = builder.AddContainer("reelay", "reelay", "v1");
-reelay.WithHttpEndpoint(port: <host-port>, targetPort: 8080);
-reelay.WithBindMount("<host-pfad>/Telegram", "/library");
-reelay.WithBindMount("<host-pfad>/reelay-data", "/data");
-reelay.WithEnvironment("REELAY_PASSWORD", "<aus Vault>");
-reelay.WithEnvironment("REELAY_TG_API_ID", "<aus Vault>");
-reelay.WithEnvironment("REELAY_TG_API_HASH", "<aus Vault>");
-reelay.WithEnvironment("REELAY_JELLYFIN_URL", "http://<jellyfin-host>:<port>");
-reelay.WithEnvironment("REELAY_JELLYFIN_KEY", "<Jellyfin-API-Key>");
-reelay.WithEnvironment("TZ", "Europe/Berlin");
-```
+## Lizenz
 
-Den Bibliotheksordner (z. B. `/vod/Telegram` aus Sicht von Jellyfin) zur Jellyfin-Bibliothek „Filme“ hinzufügen:
-
-```
-POST http://<jellyfin-host>:<port>/Library/VirtualFolders/Paths?refreshLibrary=false
-Authorization: MediaBrowser Token="<Jellyfin-API-Key>"
-{"Name":"Filme","PathInfo":{"Path":"/vod/Telegram"}}
-```
-
-Erwartet: `204`; `GET /Library/VirtualFolders` listet den Pfad unter „Filme“.
+MIT, siehe [LICENSE](LICENSE).

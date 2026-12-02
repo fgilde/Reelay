@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ContainerRepository>reelay</ContainerRepository>
+    <!-- root: named volumes and NFS bind mounts are root-owned; no chown step for users -->
+    <ContainerUser>root</ContainerUser>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
   </PropertyGroup>
 
@@ -15,6 +17,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Reelay.Tests" />
+    <ContainerLabel Include="org.opencontainers.image.source" Value="https://github.com/fgilde/Reelay" />
+    <ContainerLabel Include="org.opencontainers.image.licenses" Value="MIT" />
   </ItemGroup>
 
 </Project>
