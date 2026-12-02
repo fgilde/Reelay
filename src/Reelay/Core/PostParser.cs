@@ -10,8 +10,10 @@ public static partial class PostParser
     [GeneratedRegex(@"#\w+")] private static partial Regex HashtagRx();
     [GeneratedRegex(@"[*_`~]")] private static partial Regex MarkdownRx();
     [GeneratedRegex(@"[ \t]+")] private static partial Regex SpacesRx();
-    [GeneratedRegex(@"\((?:19|20)\d{2}\)")] private static partial Regex ParenYearRx();
-    [GeneratedRegex(@"\b(?:19|20)\d{2}$")] private static partial Regex EndYearRx();
+    [GeneratedRegex(@"[(\[](?:19|20)\d{2}[)\]]")] private static partial Regex ParenYearRx();
+    // A bare trailing year only counts after a separator: "Heat - 1995" yes, "Blade Runner 2049" no
+    // (that is part of the title; such posts land in "prüfen" instead of creating the wrong film).
+    [GeneratedRegex(@"\s*[-–|,/]\s*(?:19|20)\d{2}$")] private static partial Regex EndYearRx();
 
     private const string UrlTrim = ").,;!?»\"'";
     private static readonly char[] TitleTrim = [' ', '-', '–', ':', '|'];
@@ -32,7 +34,7 @@ public static partial class PostParser
 
         var m = ParenYearRx().Match(line);
         if (!m.Success) m = EndYearRx().Match(line);
-        var year = m.Success ? int.Parse(m.Value.Trim('(', ')')) : (int?)null;
+        var year = m.Success ? int.Parse(m.Value.Trim().TrimEnd(')', ']')[^4..]) : (int?)null;
         var title = (m.Success ? line[..m.Index] : line).Trim(TitleTrim);
         return (title.Length > 0 ? title : null, year);
     }

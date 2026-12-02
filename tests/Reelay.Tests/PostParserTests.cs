@@ -5,7 +5,12 @@ public class PostParserTests
     [InlineData("Heat - 1995\nhttps://x.tv/h.m3u8", "Heat", 1995)]
     [InlineData("#gratis #film\nMetropolis (1927) – restauriert", "Metropolis", 1927)]
     [InlineData("Heute gratis!\nhttps://x.tv/a.mp4", "Heute gratis!", null)]
-    [InlineData("Blade Runner 2049", "Blade Runner", 2049)]       // Zeilenende zählt, ist so gewollt
+    [InlineData("Blade Runner 2049", "Blade Runner 2049", null)]  // number belongs to the title
+    [InlineData("Blade Runner 2049 (2017)", "Blade Runner 2049", 2017)]
+    [InlineData("1917 - 2019", "1917", 2019)]
+    [InlineData("2001: Odyssee im Weltraum (1968)", "2001: Odyssee im Weltraum", 1968)]
+    [InlineData("Heat [1995]", "Heat", 1995)]
+    [InlineData("Heat, 1995", "Heat", 1995)]
     [InlineData("https://x.tv/a.mp4", null, null)]
     public void TitleAndYear_Cases(string text, string? title, int? year) =>
         Assert.Equal((title, year), PostParser.TitleAndYear(text));
