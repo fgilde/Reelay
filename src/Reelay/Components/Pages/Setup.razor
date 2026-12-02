@@ -35,6 +35,16 @@
                 <input type="@(next == "password" ? "password" : "text")" @bind="value" required />
             </label>
             <button type="submit" disabled="@busy">Weiter</button>
+            @if (next == "verification_code")
+            {
+                <p class="hint">Der Code kommt meist als Nachricht vom Konto „Telegram“ in deiner Telegram-App (auch im Archiv nachsehen).</p>
+                <button type="button" @onclick="ResendCode" disabled="@busy">Code per SMS/Anruf anfordern</button>
+                <button type="button" @onclick="Logout" disabled="@busy">Abbrechen</button>
+            }
+            @if (info is not null)
+            {
+                <p class="ok">@info</p>
+            }
         </form>
     }
     @if (error is not null)
@@ -48,6 +58,7 @@
     string? next = "phone_number";
     string? value;
     string? error;
+    string? info;
     bool busy;
 
     string Label => next switch
@@ -83,11 +94,13 @@
 
     async Task Submit() => await Run(async () => { next = await Tg.LoginAsync(value, default); value = null; });
 
+    async Task ResendCode() => await Run(async () => { next = await Tg.LoginAsync("", default); info = "Neuer Code angefordert (per SMS oder Anruf)."; });
+
     async Task Logout() => await Run(async () => { await Tg.LogoutAsync(); next = "phone_number"; });
 
     async Task Run(Func<Task> action)
     {
-        busy = true; error = null;
+        busy = true; error = null; info = null;
         try { await action(); }
         catch (Exception ex) { error = ex.Message; next = await Tg.LoginAsync(null, default); }
         finally { busy = false; }

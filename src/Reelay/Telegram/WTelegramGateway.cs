@@ -54,7 +54,8 @@ public sealed class WTelegramGateway : ITelegramGateway, IDisposable
         try
         {
             if (IsConnected) return null;
-            if (string.IsNullOrWhiteSpace(value)) return next ?? "phone_number";
+            // "" while a code is pending asks Telegram to resend it another way (SMS or call)
+            if (value is null || (string.IsNullOrWhiteSpace(value) && next != "verification_code")) return next ?? "phone_number";
             if (next is null)
             {
                 Reset();
