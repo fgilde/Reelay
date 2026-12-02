@@ -39,6 +39,7 @@ public class Item
     public DateTimeOffset Created { get; set; }
     public DateTimeOffset? LastChecked { get; set; }
     public int Failures { get; set; }
+    public int? TmdbId { get; set; }
 }
 
 public class AppDb(DbContextOptions<AppDb> o) : DbContext(o)
@@ -46,6 +47,13 @@ public class AppDb(DbContextOptions<AppDb> o) : DbContext(o)
     public DbSet<AppSettings> Settings => Set<AppSettings>();
     public DbSet<Chat> Chats => Set<Chat>();
     public DbSet<Item> Items => Set<Item>();
+
+    // EnsureCreated never changes an existing database; columns added later are patched in here
+    public void Upgrade()
+    {
+        try { Database.ExecuteSqlRaw("ALTER TABLE Items ADD COLUMN TmdbId INTEGER NULL"); }
+        catch (Microsoft.Data.Sqlite.SqliteException e) when (e.Message.Contains("duplicate column")) { }
+    }
 
     public async Task<AppSettings> GetSettingsAsync()
     {

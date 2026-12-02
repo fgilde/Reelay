@@ -1,10 +1,11 @@
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Reelay.Data;
 using Reelay.Telegram;
 
 namespace Reelay.Core;
 
-public sealed class PostProcessor(AppDb db, ILinkProbe probe, LibraryWriter writer, JellyfinRefresher refresh, ReelayOptions o)
+public sealed partial class PostProcessor(AppDb db, ILinkProbe probe, LibraryWriter writer, JellyfinRefresher refresh, ReelayOptions o)
 {
     public async Task ProcessAsync(Post post, CancellationToken ct)
     {
@@ -29,6 +30,7 @@ public sealed class PostProcessor(AppDb db, ILinkProbe probe, LibraryWriter writ
             var item = New(post, direct[0], ItemStatus.Pruefen);
             item.AlternativeUrls = string.Join('\n', direct.Skip(1));
             item.Title = title; item.Year = year;
+            item.TmdbId = await TmdbIdAsync(post.ChatId, post.MessageId, urls, ct);
 
             if (!string.IsNullOrWhiteSpace(title) && year is int y)
             {
@@ -47,12 +49,13 @@ public sealed class PostProcessor(AppDb db, ILinkProbe probe, LibraryWriter writ
                             .Concat(Split(existing.AlternativeUrls)).Concat(direct)
                             .Where(a => a != existing.Url).Distinct();
                         existing.AlternativeUrls = string.Join('\n', alts);
-                        if (newer) { writer.Write(title, y, existing.Url, post.Text); refresh.Changed(); }
+                        existing.TmdbId ??= item.TmdbId;
+                        if (newer) { writer.Write(title, y, existing.Url, post.Text, existing.TmdbId); refresh.Changed(); }
                         await db.SaveChangesAsync(ct);
                     }
                     return;
                 }
-                item.Folder = writer.Write(title, y, item.Url, post.Text);
+                item.Folder = writer.Write(title, y, item.Url, post.Text, item.TmdbId);
                 item.Status = ItemStatus.Angelegt;
                 refresh.Changed();
             }
@@ -67,10 +70,47 @@ public sealed class PostProcessor(AppDb db, ILinkProbe probe, LibraryWriter writ
         if (item.Folder is not null && item.Folder != folder) writer.Delete(item.Folder);
         item.Title = title; item.Year = year;
         // ponytail: no merge when another Angelegt item owns the same folder; the writer just overwrites
-        item.Folder = writer.Write(title, year, item.Url, item.PostText);
+        item.Folder = writer.Write(title, year, item.Url, item.PostText, item.TmdbId);
         item.Status = ItemStatus.Angelegt;
         refresh.Changed();
     });
+
+    // Brings written films in line with the current settings: re-signs Telegram stream links (secret, public URL)
+    // and fills in TMDb ids. Runs at startup and after the Einstellungen are saved.
+    public async Task ResyncAsync(CancellationToken ct)
+    {
+        await Ingest.Gate.WaitAsync(ct);
+        try
+        {
+            var changed = false;
+            foreach (var item in await db.Items.Where(i => i.Status == ItemStatus.Angelegt).ToListAsync(ct))
+            {
+                if (item.Title is null || item.Year is not int year) continue;
+                var url = o.PublicUrl is not null && Regex.IsMatch(item.Url, $@"^https?://[^?]+/stream/{item.ChatId}/{item.MessageId}\?k=")
+                    ? TelegramStream.Url(o, item.ChatId, item.MessageId) : item.Url;
+                var tmdb = item.TmdbId ?? await TmdbIdAsync(item.ChatId, item.MessageId, [item.Url], ct);
+                if (url == item.Url && tmdb == item.TmdbId) continue;
+                (item.Url, item.TmdbId) = (url, tmdb);
+                item.Folder = writer.Write(item.Title, year, url, item.PostText, tmdb);
+                changed = true;
+            }
+            if (changed) { await db.SaveChangesAsync(ct); refresh.Changed(); }
+        }
+        finally { Ingest.Gate.Release(); }
+    }
+
+    // TMDb movie link of the post itself, else of the info post just before it: channels often post
+    // "info, video, poster" as separate messages.
+    // ponytail: fixed window of 3 messages, no title comparison; compare titles if a channel ever interleaves films
+    private async Task<int?> TmdbIdAsync(long chatId, int messageId, IEnumerable<string> own, CancellationToken ct)
+    {
+        var before = await db.Items.Where(i => i.ChatId == chatId && i.MessageId < messageId && i.MessageId >= messageId - 3)
+            .OrderByDescending(i => i.MessageId).Select(i => i.Url).ToListAsync(ct);
+        return own.Concat(before).Select(u => TmdbMovie().Match(u)).FirstOrDefault(m => m.Success) is { } m
+            ? int.Parse(m.Groups[1].Value) : null;
+    }
+
+    [GeneratedRegex(@"^https?://(?:www\.)?themoviedb\.org/movie/(\d+)")] private static partial Regex TmdbMovie();
 
     public Task IgnoreAsync(int itemId, CancellationToken ct) => LockedAsync(itemId, ct, item => item.Status = ItemStatus.Ignoriert);
 

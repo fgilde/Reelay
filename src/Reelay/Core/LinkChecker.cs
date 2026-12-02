@@ -51,7 +51,7 @@ public sealed class LinkChecker(AppDb db, ILinkProbe probe, LibraryWriter writer
         if (alive is not null)
         {
             alts.Remove(alive);
-            item.Folder = writer.Write(item.Title, year, alive, item.PostText);
+            item.Folder = writer.Write(item.Title, year, alive, item.PostText, item.TmdbId);
             item.Url = alive;
             item.AlternativeUrls = string.Join('\n', alts);
             item.Failures = 0;

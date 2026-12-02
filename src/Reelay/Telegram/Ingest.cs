@@ -104,6 +104,13 @@ public sealed class Ingest(IServiceScopeFactory scopes, ITelegramGateway tg, ILo
         tg.PostReceived += OnPost;
         try
         {
+            try
+            {
+                using var scope = scopes.CreateScope();
+                await scope.ServiceProvider.GetRequiredService<PostProcessor>().ResyncAsync(stoppingToken);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested) { log?.LogError(ex, "Resync of written films failed"); }
+
             // reconnects a dropped session and catches up (also after a later UI login); WTelegram alone gives up
             // after MaxAutoReconnects and only catches up at process start
             while (true)

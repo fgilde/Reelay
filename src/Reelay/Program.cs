@@ -14,9 +14,7 @@ var builder = WebApplication.CreateBuilder(args);
 ReelayOptions options;
 try
 {
-    var env = Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
-        .ToDictionary(e => (string)e.Key, e => (string?)e.Value);
-    options = ReelayOptions.FromEnvironment(env);
+    options = ReelayOptions.FromEnvironment(ReelayOptions.WithOverrides(ReelayOptions.ProcessEnvironment()));
     options = options with { StreamSecret = TelegramStream.LoadSecret(options.Data) };
 }
 catch (ReelayConfigException ex)
@@ -62,7 +60,11 @@ if (options.PublicUrl is null) app.Logger.LogWarning("REELAY_PUBLIC_URL is not s
 
 Directory.CreateDirectory(options.Data);
 using (var scope = app.Services.CreateScope())
-    scope.ServiceProvider.GetRequiredService<AppDb>().Database.EnsureCreated();
+{
+    var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+    db.Database.EnsureCreated();
+    db.Upgrade();
+}
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())

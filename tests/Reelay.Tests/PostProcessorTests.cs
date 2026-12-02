@@ -198,4 +198,50 @@ public sealed class PostProcessorTests : IDisposable
         Assert.Equal(64, s.Length);
         Assert.Equal(s, TelegramStream.LoadSecret(dir));
     }
+
+    [Fact]
+    public async Task TelegramVideo_TmdbIdFromInfoPostBefore()
+    {
+        const string Tmdb = "https://www.themoviedb.org/movie/335984-blade-runner-2049?language=de-DE";
+        await pp.ProcessAsync(new Post(1, 4, 7, "Bob", "Titel: Blade Runner 2049", [Tmdb, "https://www.themoviedb.org/person/137427-x"], T0), default);
+        await pp.ProcessAsync(Video("Blade Runner 2049 - 2017", "x.mp4"), default);
+        var i = await db.Items.SingleAsync(x => x.Status == ItemStatus.Angelegt);
+        Assert.Equal(335984, i.TmdbId);
+        var nfo = File.ReadAllText(Path.Combine(root, "Blade Runner 2049 (2017)", "movie.nfo"));
+        Assert.Contains("<uniqueid type=\"tmdb\" default=\"true\">335984</uniqueid>", nfo);
+        Assert.DoesNotContain("<plot>", nfo); // Jellyfin takes it from TMDb
+    }
+
+    [Fact]
+    public async Task TelegramVideo_InfoPostOfPreviousFilmNotUsed()
+    {
+        await pp.ProcessAsync(new Post(1, 1, 7, "Bob", "Titel: Heat", ["https://www.themoviedb.org/movie/949"], T0), default);
+        await pp.ProcessAsync(Video("Blade Runner 2049 - 2017", "x.mp4", msg: 5), default);
+        Assert.Null((await db.Items.SingleAsync(x => x.Status == ItemStatus.Angelegt)).TmdbId);
+    }
+
+    [Fact]
+    public async Task Resync_ResignsStreamLinks_AndAddsTmdbId()
+    {
+        var old = new PostProcessor(db, new FakeProbe(), new LibraryWriter(root), refresh, Opt with { StreamSecret = null, PublicUrl = "http://old:1" });
+        await old.ProcessAsync(Video("Heat - 1995", "h.mp4"), default);
+        db.Items.Add(new Item { ChatId = 1, MessageId = 4, Url = "https://www.themoviedb.org/movie/949", Status = ItemStatus.KeinLink });
+        await db.SaveChangesAsync();
+
+        await pp.ResyncAsync(default);
+        var i = await db.Items.SingleAsync(x => x.Status == ItemStatus.Angelegt);
+        Assert.Equal(TelegramStream.Url(Opt, 1, 5), i.Url);
+        Assert.Equal(949, i.TmdbId);
+        Assert.Equal(i.Url, File.ReadAllText(Path.Combine(root, "Heat (1995)", "Heat (1995).strm")));
+    }
+
+    [Fact]
+    public async Task Resync_LeavesForeignStreamPathsAlone()
+    {
+        const string Foreign = "https://a.example/stream/9/9?k=x"; // a site's own /stream/ path, not ours
+        await new PostProcessor(db, new FakeProbe(Foreign), new LibraryWriter(root), refresh, Opt).ProcessAsync(P($"Heat (1995) {Foreign}"), default);
+        await pp.ResyncAsync(default);
+        var i = await db.Items.SingleAsync();
+        Assert.Equal((ItemStatus.Angelegt, Foreign), (i.Status, i.Url));
+    }
 }

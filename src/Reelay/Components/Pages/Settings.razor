@@ -13,6 +13,29 @@
         <input type="number" min="0" class="num" @bind="backfillDefault" />
     </label>
     <label><input type="checkbox" @bind="linkCheckEnabled" /> Tägliche Link-Prüfung</label>
+
+    <h2>Verbindungen</h2>
+    <p class="hint">Hier gespeicherte Werte haben Vorrang vor den Umgebungsvariablen.</p>
+    <label>Adresse, unter der Jellyfin Reelay erreicht (für Videos aus Telegram)
+        <input @bind='cfg["REELAY_PUBLIC_URL"]' placeholder="http://host:8080" />
+    </label>
+    <label>Jellyfin-URL
+        <input @bind='cfg["REELAY_JELLYFIN_URL"]' placeholder="http://host:8096" />
+    </label>
+    <label>Jellyfin-API-Schlüssel
+        <input type="password" autocomplete="off" @bind='cfg["REELAY_JELLYFIN_KEY"]' />
+    </label>
+    <label>Telegram-API-ID (my.telegram.org)
+        <input @bind='cfg["REELAY_TG_API_ID"]' />
+    </label>
+    <label>Telegram-API-Hash
+        <input type="password" autocomplete="off" @bind='cfg["REELAY_TG_API_HASH"]' />
+    </label>
+    <p class="hint">Neue Telegram-API-Daten gelten ab der nächsten Telegram-Anmeldung.</p>
+    <label>Neues Passwort der Oberfläche (leer = unverändert)
+        <input type="password" autocomplete="new-password" @bind="newPassword" />
+    </label>
+
     <button type="submit">Speichern</button>
     @if (saved) { <span class="ok">Gespeichert.</span> }
 </form>
@@ -22,21 +45,21 @@
 }
 
 <dl>
-    <dt>Jellyfin</dt>
-    <dd>@(Options.JellyfinUrl is not null && Options.JellyfinKey is not null ? "konfiguriert" : "nicht konfiguriert")</dd>
     <dt>Bibliothek</dt>
-    <dd><code>@Options.Library</code></dd>
+    <dd><code>@Options.Library</code> (Container-Mount, nur per <code>REELAY_LIBRARY</code>)</dd>
     <dt>Daten</dt>
-    <dd><code>@Options.Data</code></dd>
+    <dd><code>@Options.Data</code> (Container-Mount, nur per <code>REELAY_DATA</code>)</dd>
 </dl>
 
 @code {
     int backfillDefault;
     bool linkCheckEnabled, saved;
-    string? error;
+    string? error, newPassword;
+    Dictionary<string, string?> cfg = [];
 
     protected override async Task OnInitializedAsync()
     {
+        Load();
         try
         {
             await using var scope = Scopes.CreateAsyncScope();
@@ -45,6 +68,13 @@
         }
         catch (Exception ex) { error = ex.Message; }
     }
+
+    void Load() => cfg = new()
+    {
+        ["REELAY_PUBLIC_URL"] = Options.PublicUrl, ["REELAY_JELLYFIN_URL"] = Options.JellyfinUrl,
+        ["REELAY_JELLYFIN_KEY"] = Options.JellyfinKey, ["REELAY_TG_API_ID"] = Options.TgApiId?.ToString(),
+        ["REELAY_TG_API_HASH"] = Options.TgApiHash,
+    };
 
     async Task Save()
     {
@@ -58,6 +88,16 @@
             s.LinkCheckEnabled = linkCheckEnabled;
             await db.SaveChangesAsync();
             backfillDefault = s.BackfillDefault;
+
+            var edited = new Dictionary<string, string?>(cfg)
+            {
+                ["REELAY_PASSWORD"] = string.IsNullOrWhiteSpace(newPassword) ? Options.Password : newPassword,
+            };
+            Options.Save(ReelayOptions.ProcessEnvironment(), edited);
+            newPassword = null;
+            Load();
+            // a changed public URL must reach the .strm files already written
+            await scope.ServiceProvider.GetRequiredService<PostProcessor>().ResyncAsync(default);
             saved = true;
         }
         catch (Exception ex) { error = ex.Message; }

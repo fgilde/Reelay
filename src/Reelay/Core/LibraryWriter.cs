@@ -22,7 +22,8 @@ public sealed class LibraryWriter(string root)
         return $"{t} ({year})";
     }
 
-    public string Write(string title, int year, string url, string plot)
+    // with a TMDb id Jellyfin matches the film exactly and takes the plot from TMDb, so the post text is left out
+    public string Write(string title, int year, string url, string plot, int? tmdbId = null)
     {
         var name = SafeName(title, year);
         var dir = Inside(name);
@@ -31,7 +32,9 @@ public sealed class LibraryWriter(string root)
         var nfo = new XDocument(new XElement("movie",
             new XElement("title", t.Length == 0 ? "Unbenannt" : t),
             new XElement("year", year),
-            new XElement("plot", Cut(XmlSafe(plot), 1000)),
+            tmdbId is int id
+                ? (object)new object[] { new XElement("uniqueid", new XAttribute("type", "tmdb"), new XAttribute("default", "true"), id), new XElement("tmdbid", id) }
+                : new XElement("plot", Cut(XmlSafe(plot), 1000)),
             new XElement("tag", "Telegram"))).ToString();
         // both contents built before touching disk, so a failure never leaves a lone .strm
         WriteAtomic(Path.Combine(dir, name + ".strm"), url);

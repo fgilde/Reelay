@@ -30,7 +30,7 @@ public sealed class WTelegramGateway : ITelegramGateway, IDisposable
     // Called again by Ingest every 5 minutes while disconnected.
     public async Task InitAsync(CancellationToken ct)
     {
-        if (!File.Exists(session)) return;
+        if (!File.Exists(session) || o.TgApiId is null || o.TgApiHash is null) return;
         await gate.WaitAsync(ct);
         try
         {
@@ -54,6 +54,8 @@ public sealed class WTelegramGateway : ITelegramGateway, IDisposable
         try
         {
             if (IsConnected) return null;
+            if (o.TgApiId is null || o.TgApiHash is null)
+                throw new InvalidOperationException("Telegram-API-ID und -Hash fehlen – unter Einstellungen eintragen (my.telegram.org).");
             // "" while a code is pending asks Telegram to resend it another way (SMS or call)
             if (value is null || (string.IsNullOrWhiteSpace(value) && next != "verification_code")) return next ?? "phone_number";
             if (next is null)

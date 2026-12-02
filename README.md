@@ -20,12 +20,15 @@ Reelay ist nur für legale, frei verfügbare Inhalte gedacht. Abonniere ausschli
 | Variable | Pflicht | Bedeutung |
 |---|---|---|
 | `REELAY_PASSWORD` | ja | Passwort der Oberfläche. Fehlt es, verweigert Reelay den Start |
-| `REELAY_TG_API_ID`, `REELAY_TG_API_HASH` | ja | von my.telegram.org |
+| `REELAY_TG_API_ID`, `REELAY_TG_API_HASH` | nein | von my.telegram.org; auch unter Einstellungen eintragbar |
 | `REELAY_LIBRARY` | nein (`/library`) | Zielordner für `.strm` |
 | `REELAY_DATA` | nein (`/data`) | DB + Telegram-Sitzung |
 | `REELAY_JELLYFIN_URL`, `REELAY_JELLYFIN_KEY` | nein | für den automatischen Scan |
 | `REELAY_PUBLIC_URL` | nein | Adresse, unter der Jellyfin Reelay erreicht (z. B. `http://host:8080`). Nötig für Videodateien, die direkt in Telegram gepostet werden: Reelay streamt sie dann selbst unter `/stream/…`. Fehlt sie, werden solche Posts übersprungen |
 | `TZ` | nein | z. B. `Europe/Berlin`, für lokale Zeiten in der Oberfläche |
+
+Passwort, Telegram-API, Jellyfin und `REELAY_PUBLIC_URL` lassen sich auch unter **Einstellungen** ändern. Dort
+gespeicherte Werte liegen in `/data/settings.json` und haben Vorrang vor den Umgebungsvariablen.
 
 ## Sicherheit
 
