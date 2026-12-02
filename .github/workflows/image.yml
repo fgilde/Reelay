@@ -45,4 +45,5 @@ jobs:
           -p:ContainerRegistry=ghcr.io
           -p:ContainerRepository=fgilde/reelay
           -p:ContainerImageTags='"${{ steps.tags.outputs.list }}"'
+          -p:RuntimeIdentifiers='"linux-x64;linux-arm64"'
           -p:ContainerRuntimeIdentifiers='"linux-x64;linux-arm64"'
